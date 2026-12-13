@@ -1,0 +1,20 @@
+services:
+  test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: streams_test
+      POSTGRES_USER: streams_test
+      POSTGRES_PASSWORD: local-test-only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "streams_test", "-d", "streams_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  tests:
+    image: stream-schedule-php:local
+    command: ["php", "vendor/bin/phpunit", "--do-not-cache-result"]
+    depends_on:
+      test-db:
+        condition: service_healthy

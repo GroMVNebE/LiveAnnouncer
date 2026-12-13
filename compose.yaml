@@ -1,0 +1,60 @@
+name: stream-schedule
+x-php: &php
+  image: stream-schedule-php:local
+  env_file: .env
+  environment:
+    DB_HOST: db
+    DB_DATABASE: streams
+    DB_USERNAME: streams
+  init: true
+  restart: unless-stopped
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: streams
+      POSTGRES_USER: streams
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:15432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "streams", "-d", "streams"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    <<: *php
+    restart: "no"
+    command: ["php", "artisan", "migrate", "--force"]
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    <<: *php
+    build: .
+    depends_on: &migrated
+      migrate:
+        condition: service_completed_successfully
+  worker:
+    <<: *php
+    command: ["php", "artisan", "queue:work", "--tries=5", "--backoff=30", "--timeout=80"]
+    depends_on: *migrated
+  scheduler:
+    <<: *php
+    command: ["sh", "-c", "php artisan streams:validate && exec php artisan schedule:work"]
+    depends_on: *migrated
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./public/app.css:/app/public/app.css:ro
+    depends_on:
+      - app
+    restart: unless-stopped
+volumes:
+  postgres:
